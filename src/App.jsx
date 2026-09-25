@@ -6,21 +6,6 @@ import useSpotifyPlayer from './useSpotifyPlayer';
 import useTheme from './useTheme';
 import { login as spotifyLogin, handleCallback, isLoggedIn as isSpotifyLoggedIn, logout as spotifyLogout } from './spotify/auth.js';
 import { fetchPlaylistTracks as fetchSpotifyTracks, fetchMyPlaylists as fetchSpotifyPlaylists } from './spotify/api.js';
-import { login as appleLogin, logout as appleLogout, isLoggedIn as isAppleLoggedIn, initMusicKit } from './apple/auth.js';
-import { fetchMyPlaylists as fetchApplePlaylists, fetchPlaylistTracks as fetchAppleTracks } from './apple/api.js';
-import {
-  login as youtubeLogin,
-  logout as youtubeLogout,
-  isLoggedIn as isYouTubeLoggedIn,
-  isConfigured as isYouTubeConfigured,
-  cancelLogin as cancelYouTubeLogin,
-} from './youtube/auth.js';
-import {
-  parsePlaylistUrl as parseYouTubePlaylistUrl,
-  fetchPlaylistByUrl as fetchYouTubePlaylistByUrl,
-  fetchMyPlaylists as fetchYouTubePlaylists,
-  fetchPlaylistTracks as fetchYouTubeTracks,
-} from './youtube/api.js';
 
 import progressBarStars from '../assets/progress_bar_stars.png';
 import star from '../assets/star.png';
@@ -191,26 +176,20 @@ export default function App() {
   // ── Source state ─────────────────────────────────────────
   const [source, setSource] = useState('local'); // 'local' | 'streaming'
   const [spotifyConnected, setSpotifyConnected] = useState(isSpotifyLoggedIn());
-  const [appleConnected, setAppleConnected] = useState(isAppleLoggedIn());
-  const [youtubeConnected, setYoutubeConnected] = useState(isYouTubeLoggedIn());
-  const [youtubeLoggingIn, setYoutubeLoggingIn] = useState(false);
-  const [youtubeUrlInput, setYoutubeUrlInput] = useState('');
   const [streamTracks, setStreamTracks] = useState([]);
   const [spotifyPlaylists, setSpotifyPlaylists] = useState([]);
-  const [applePlaylists, setApplePlaylists] = useState([]);
-  const [youtubePlaylists, setYoutubePlaylists] = useState([]);
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [loadingPlaylist, setLoadingPlaylist] = useState(false);
   const [settingsError, setSettingsError] = useState(null);
   const [musicService, setMusicService] = useState(() => {
     try {
-      const stored = localStorage.getItem('cupid-player-music-service');
-      if (stored === 'spotify' || stored === 'apple' || stored === 'youtube' || stored === 'local') return stored;
+      const stored = localStorage.getItem('bo-music-service');
+      if (stored === 'spotify' || stored === 'local') return stored;
     } catch {
       // ignore
     }
     return 'local';
-  }); // 'spotify' | 'apple' | 'youtube' | 'local'
+  }); // 'spotify' | 'local'
   const [playMode, setPlayMode] = useState('normal'); // 'normal' | 'shuffle' | 'repeat'
   const [volumeHovered, setVolumeHovered] = useState(false);
   const [volumeDragging, setVolumeDragging] = useState(false);
@@ -264,51 +243,6 @@ export default function App() {
       .finally(() => setLoadingPlaylists(false));
   }, []);
 
-  // ── Fetch Apple Music playlists ────────────────────────
-  const loadApplePlaylists = useCallback((silent = false) => {
-    setLoadingPlaylists(true);
-    if (!silent) setSettingsError(null);
-    fetchApplePlaylists()
-      .then((p) => { setApplePlaylists(p); setSettingsError(null); })
-      .catch((err) => { if (!silent) setSettingsError(err.message); })
-      .finally(() => setLoadingPlaylists(false));
-  }, []);
-
-  // ── Fetch YouTube playlists (Data API, requires sign-in) ─
-  const loadYoutubePlaylists = useCallback((silent = false) => {
-    setLoadingPlaylists(true);
-    if (!silent) setSettingsError(null);
-    fetchYouTubePlaylists()
-      .then((p) => { setYoutubePlaylists(p); setSettingsError(null); })
-      .catch((err) => { if (!silent) setSettingsError(err.message); })
-      .finally(() => setLoadingPlaylists(false));
-  }, []);
-
-  // ── Load a playlist from a YouTube URL (no sign-in) ─────
-  const loadYoutubePlaylistFromUrl = useCallback(async (rawInput) => {
-    setSettingsError(null);
-    const parsed = parseYouTubePlaylistUrl(rawInput);
-    if (!parsed) {
-      setSettingsError('Not a recognised YouTube playlist URL');
-      return;
-    }
-    setLoadingPlaylist(true);
-    try {
-      const tracks = await fetchYouTubePlaylistByUrl(rawInput);
-      if (tracks.length === 0) {
-        setSettingsError('Playlist is empty or private');
-        return;
-      }
-      setStreamTracks(tracks);
-      setSource('streaming');
-      setYoutubeUrlInput('');
-    } catch (err) {
-      setSettingsError(err.message);
-    } finally {
-      setLoadingPlaylist(false);
-    }
-  }, []);
-
   // ── Handle Spotify OAuth callback on mount ─────────────
   useEffect(() => {
     async function checkCallback() {
@@ -324,24 +258,17 @@ export default function App() {
         }
       } else {
         if (isSpotifyLoggedIn()) loadSpotifyPlaylists(true);
-        if (isAppleLoggedIn()) loadApplePlaylists(true);
-        if (isYouTubeLoggedIn()) loadYoutubePlaylists(true);
       }
     }
     checkCallback();
   }, []);
 
-  // ── Load a playlist by ID (works for all services) ────
+  // ── Load a Spotify playlist by ID ─────────────────────
   const loadPlaylist = useCallback(async (id, service) => {
     setLoadingPlaylist(true);
     setSettingsError(null);
     try {
-      const fetcher = service === 'apple'
-        ? fetchAppleTracks
-        : service === 'youtube'
-          ? fetchYouTubeTracks
-          : fetchSpotifyTracks;
-      const tracks = await fetcher(id);
+      const tracks = await fetchSpotifyTracks(id);
       if (tracks.length === 0) {
         setSettingsError('Playlist is empty');
         return;
@@ -472,7 +399,7 @@ export default function App() {
       <img src={assets.frame} className="layer" alt="" draggable={false} />
 
       {/* Window title */}
-      <div className="window-title">cupid player</div>
+      <div className="window-title">bo</div>
 
       {/* Record player centered in frame */}
       <img src={assets.recordPlayer} className="record-player" alt="" draggable={false} />
@@ -717,12 +644,10 @@ export default function App() {
               options={[
                 { value: 'local', label: 'local' },
                 { value: 'spotify', label: 'spotify' },
-                { value: 'apple', label: 'apple' },
-                { value: 'youtube', label: 'youtube' },
               ]}
               onChange={(next) => {
                 setMusicService(next);
-                try { localStorage.setItem('cupid-player-music-service', next); } catch { /* ignore */ }
+                try { localStorage.setItem('bo-music-service', next); } catch { /* ignore */ }
                 if (next === 'local') setSource('local');
               }}
             />
@@ -766,123 +691,6 @@ export default function App() {
                       logout
                     </button>
                   </div>
-                </>
-              )
-            )}
-
-            {musicService === 'apple' && (
-              !appleConnected ? (
-                <button className="settings-theme-btn" onClick={async () => {
-                  try {
-                    await appleLogin();
-                    setAppleConnected(true);
-                    loadApplePlaylists();
-                  } catch (err) {
-                    setSettingsError(err.message);
-                  }
-                }}>
-                  log in
-                </button>
-              ) : (
-                <>
-                  <PlaylistList
-                    loading={loadingPlaylists}
-                    playlists={applePlaylists}
-                    loadingPlaylist={loadingPlaylist}
-                    onSelect={(id) => loadPlaylist(id, 'apple')}
-                  />
-                  <div className="settings-theme-row">
-                    <button
-                      className={`settings-theme-btn ${loadingPlaylists ? 'disabled' : ''}`}
-                      disabled={loadingPlaylists}
-                      onClick={() => loadApplePlaylists()}
-                    >
-                      refresh
-                    </button>
-                    <button className="settings-theme-btn" onClick={() => {
-                      appleLogout();
-                      setAppleConnected(false);
-                      setApplePlaylists([]);
-                      if (source === 'streaming') setSource('local');
-                    }}>
-                      logout
-                    </button>
-                  </div>
-                </>
-              )
-            )}
-
-            {musicService === 'youtube' && (
-              isYouTubeConfigured() ? (
-                !youtubeConnected ? (
-                  <button
-                    className={`settings-theme-btn ${youtubeLoggingIn ? 'disabled' : ''}`}
-                    disabled={youtubeLoggingIn}
-                    onClick={async () => {
-                      setYoutubeLoggingIn(true);
-                      setSettingsError(null);
-                      try {
-                        await youtubeLogin();
-                        setYoutubeConnected(true);
-                        loadYoutubePlaylists();
-                      } catch (err) {
-                        setSettingsError(err.message);
-                      } finally {
-                        setYoutubeLoggingIn(false);
-                      }
-                    }}
-                  >
-                    {youtubeLoggingIn ? 'waiting for browser...' : 'log in with google'}
-                  </button>
-                ) : (
-                  <>
-                    <PlaylistList
-                      loading={loadingPlaylists}
-                      playlists={youtubePlaylists}
-                      loadingPlaylist={loadingPlaylist}
-                      onSelect={(id) => loadPlaylist(id, 'youtube')}
-                    />
-                    <div className="settings-theme-row">
-                      <button
-                        className={`settings-theme-btn ${loadingPlaylists ? 'disabled' : ''}`}
-                        disabled={loadingPlaylists}
-                        onClick={() => loadYoutubePlaylists()}
-                      >
-                        refresh
-                      </button>
-                      <button className="settings-theme-btn" onClick={() => {
-                        youtubeLogout();
-                        setYoutubeConnected(false);
-                        setYoutubePlaylists([]);
-                        if (source === 'streaming') setSource('local');
-                      }}>
-                        logout
-                      </button>
-                    </div>
-                  </>
-                )
-              ) : (
-                <>
-                  <input
-                    className="settings-input"
-                    type="text"
-                    placeholder="paste a youtube playlist link"
-                    value={youtubeUrlInput}
-                    onChange={(e) => setYoutubeUrlInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && youtubeUrlInput.trim()) {
-                        loadYoutubePlaylistFromUrl(youtubeUrlInput.trim());
-                      }
-                    }}
-                    disabled={loadingPlaylist}
-                  />
-                  <button
-                    className={`settings-theme-btn ${loadingPlaylist || !youtubeUrlInput.trim() ? 'disabled' : ''}`}
-                    onClick={() => loadYoutubePlaylistFromUrl(youtubeUrlInput.trim())}
-                    disabled={loadingPlaylist || !youtubeUrlInput.trim()}
-                  >
-                    {loadingPlaylist ? 'loading...' : 'load playlist'}
-                  </button>
                 </>
               )
             )}

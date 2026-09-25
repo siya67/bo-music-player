@@ -365,13 +365,6 @@ function userPlaylistFile() {
 async function seedUserAudioDirIfMissing() {
   if (isDev) return;
   const dest = userAudioDir();
-  try {
-    await fs.promises.access(dest);
-    return;
-  } catch {
-    // doesn't exist yet — seed it
-  }
-
   const src = bundledAudioDir();
   await fs.promises.mkdir(dest, { recursive: true });
 
@@ -381,7 +374,12 @@ async function seedUserAudioDirIfMissing() {
       const from = path.join(src, name);
       const to = path.join(dest, name);
       const stat = await fs.promises.stat(from);
-      if (stat.isFile()) await fs.promises.copyFile(from, to);
+      if (!stat.isFile()) return;
+      try {
+        await fs.promises.access(to);
+      } catch {
+        await fs.promises.copyFile(from, to);
+      }
     }));
   } catch (err) {
     console.warn('[seed audio]', err.message);
@@ -588,6 +586,25 @@ ipcMain.handle('get-stream-url', async (_e, title, artist) => {
 });
 
 ipcMain.handle('get-local-playlist', async () => {
+  const allowedExts = new Set(['.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus']);
+
+  try {
+    const dir = userAudioDir();
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    const files = entries
+      .filter((entry) => entry.isFile() && allowedExts.has(path.extname(entry.name).toLowerCase()))
+      .map((entry) => {
+        const file = entry.name;
+        const title = path.basename(file, path.extname(file));
+        return { file, title, artist: '' };
+      })
+      .sort((a, b) => a.file.localeCompare(b.file));
+
+    if (files.length > 0) return files;
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('[local audio scan]', err.message);
+  }
+
   try {
     const raw = await fs.promises.readFile(userPlaylistFile(), 'utf8');
     const parsed = JSON.parse(raw);
@@ -658,7 +675,7 @@ ipcMain.handle('youtube-oauth-start', async (_e, { clientId, scope, state, codeC
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       if (error) {
-        res.end(`<!doctype html><meta charset=utf-8><title>cupid player</title><style>body{font-family:system-ui;background:#1a1a1a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style><div>Auth failed: ${error}. You can close this window.</div>`);
+        res.end(`<!doctype html><meta charset=utf-8><title>bo</title><style>body{font-family:system-ui;background:#1a1a1a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style><div>Auth failed: ${error}. You can close this window.</div>`);
         rejectCode(new Error(error));
       } else if (!code) {
         res.end('<!doctype html><meta charset=utf-8><div>Missing code. You can close this window.</div>');
@@ -667,7 +684,7 @@ ipcMain.handle('youtube-oauth-start', async (_e, { clientId, scope, state, codeC
         res.end('<!doctype html><meta charset=utf-8><div>State mismatch. You can close this window.</div>');
         rejectCode(new Error('OAuth state mismatch'));
       } else {
-        res.end('<!doctype html><meta charset=utf-8><title>cupid player</title><style>body{font-family:system-ui;background:#1a1a1a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style><div>✓ Signed in — you can close this window and return to Cupid Player.</div>');
+        res.end('<!doctype html><meta charset=utf-8><title>bo</title><style>body{font-family:system-ui;background:#1a1a1a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style><div>✓ Signed in — you can close this window and return to bo.</div>');
         resolveCode(code);
       }
 
@@ -734,6 +751,9 @@ app.whenReady().then(() => {
   protocol.handle('cupid-local', async (request) => {
     try {
       const u = new URL(request.url);
+      if (u.hostname !== 'audio') {
+        return new Response('forbidden', { status: 403 });
+      }
       const filename = decodeURIComponent(u.pathname.replace(/^\//, ''));
       if (!filename || filename.includes('..') || filename.includes('\\') || filename.includes('/')) {
         return new Response('forbidden', { status: 403 });
